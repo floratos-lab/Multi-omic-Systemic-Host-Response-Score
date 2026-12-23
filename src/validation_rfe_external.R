@@ -674,7 +674,7 @@ predict_moss_scores <- function(preprocessed_mat, model_coefs) {
   return(moss_scores)
 }
 
-plot_validation_results <- function(moss_scores, metadata, cohort_name, output_file) {
+plot_validation_results <- function(moss_scores, metadata, cohort_name, output_file, score_name = "MoSS") {
 
   results_df <- data.frame(
     sample = names(moss_scores),
@@ -691,7 +691,7 @@ plot_validation_results <- function(moss_scores, metadata, cohort_name, output_f
   cat("VALIDATION RESULTS:", cohort_name, "\n")
   cat("================================================================================\n\n")
   cat(sprintf("  N samples: %d\n", length(moss_scores)))
-  cat(sprintf("  Mean MoSS: %.4f (SD: %.4f)\n", mean(moss_scores), sd(moss_scores)))
+  cat(sprintf("  Mean %s: %.4f (SD: %.4f)\n", score_name, mean(moss_scores), sd(moss_scores)))
   cat(sprintf("  Median: %.4f (IQR: %.4f)\n", median(moss_scores), IQR(moss_scores)))
   cat(sprintf("  Range: %.4f to %.4f\n\n", min(moss_scores), max(moss_scores)))
 
@@ -700,22 +700,22 @@ plot_validation_results <- function(moss_scores, metadata, cohort_name, output_f
     geom_histogram(bins = 30, fill = "steelblue", color = "black", alpha = 0.7) +
     geom_vline(xintercept = mean(moss_scores), color = "red",
                linetype = "dashed", size = 1) +
-    labs(title = paste("MoSS Distribution -", cohort_name),
+    labs(title = paste(score_name, "Distribution -", cohort_name),
          subtitle = sprintf("Mean: %.3f, SD: %.3f", mean(moss_scores), sd(moss_scores)),
-         x = "MoSS Score", y = "Count") +
+         x = paste(score_name, "Score"), y = "Count") +
     theme_bw()
 
   p2 <- ggplot(results_df, aes(x = moss_score)) +
     geom_density(fill = "steelblue", alpha = 0.5, color = "black") +
     geom_vline(xintercept = mean(moss_scores), color = "red",
                linetype = "dashed", size = 1) +
-    labs(title = "MoSS Density", x = "MoSS Score", y = "Density") +
+    labs(title = paste(score_name, "Density"), x = paste(score_name, "Score"), y = "Density") +
     theme_bw()
 
   p3 <- ggplot(results_df, aes(y = moss_score, x = cohort_name)) +
     geom_boxplot(fill = "steelblue", alpha = 0.7) +
     geom_jitter(width = 0.1, alpha = 0.5, size = 2) +
-    labs(title = "MoSS Distribution", y = "MoSS Score", x = "") +
+    labs(title = paste(score_name, "Distribution"), y = paste(score_name, "Score"), x = "") +
     theme_bw()
 
   p4 <- ggplot(results_df, aes(sample = moss_score)) +
@@ -749,11 +749,14 @@ plot_validation_results <- function(moss_scores, metadata, cohort_name, output_f
 run_validation <- function(validation_config,
                            model_coefficients,
                            output_dir = NULL,
-                           save_log = TRUE) {
+                           save_log = TRUE,
+                           score_name = "MoSS") {
+
+  tag <- tolower(gsub("[^A-Za-z0-9]+", "_", score_name))   # "moss" / "ifn_cytotoxic"
 
   cat("\n")
   cat(paste(rep("=", 80), collapse = ""), "\n")
-  cat("MOSS EXTERNAL VALIDATION - ENHANCED GENE MAPPING\n")
+  cat(toupper(score_name), "EXTERNAL VALIDATION - ENHANCED GENE MAPPING\n")
   cat(paste(rep("=", 80), collapse = ""), "\n\n")
 
   cohort_name <- validation_config$cohort_name
@@ -770,7 +773,7 @@ run_validation <- function(validation_config,
     log_file <- file.path(output_dir, paste0(cohort_name, "_validation_log.txt"))
     sink(log_file, split = TRUE)  # split = TRUE shows output in console AND saves to file
     cat("=================================================================================\n")
-    cat("MOSS EXTERNAL VALIDATION LOG\n")
+    cat(toupper(score_name), "EXTERNAL VALIDATION LOG\n")
     cat("=================================================================================\n")
     cat(sprintf("Cohort: %s\n", cohort_name))
     cat(sprintf("Date: %s\n", Sys.time()))
@@ -818,24 +821,33 @@ run_validation <- function(validation_config,
       pull(mapped_id)
 
     # QC
-    qc_results <- perform_qc(counts, mapped_gene_ids, cohort_name)
-    plot_qc(counts, qc_results, cohort_name,
-            file.path(output_dir, paste0(cohort_name, "_qc.png")))
+    normalized <- isTRUE(validation_config$normalized)   # TRUE = already-normalized input
+    qc_results <- NULL
+    if (!normalized) {
+      qc_results <- perform_qc(counts, mapped_gene_ids, cohort_name)
+      plot_qc(counts, qc_results, cohort_name,
+              file.path(output_dir, paste0(cohort_name, "_qc.png")))
 
     # Preprocess
     cat("\nPreprocessing validation cohort...\n")
-    cat("  - Threshold filtering (thresh=2, min 2 samples)\n")
-    cat("  - VST normalization\n")
-    cat("  - Top 4000 variable genes + signature genes\n")
-    cat("  - Centering and scaling\n")
 
-    preprocessed <- preprocess_rnaseq_mofa_style(
-      counts,
-      top_n = 4000,
-      scale_views = TRUE,
-      keep_genes = mapped_gene_ids
-    )
+    if (normalized) {
+      cat("  - Already normalized: gene z-scoring only (no count filter, no VST)\n")
+      preprocessed <- t(scale(t(removeNoVarRows(counts[complete.cases(counts), , drop = FALSE]))))
+    } else {
+      cat("  - Threshold filtering (thresh=2, min 2 samples)\n")
+      cat("  - VST normalization\n")
+      cat("  - Top 4000 variable genes + signature genes\n")
+      cat("  - Centering and scaling\n")
 
+      preprocessed <- preprocess_rnaseq_mofa_style(
+        counts,
+        top_n = 4000,
+        scale_views = TRUE,
+        keep_genes = mapped_gene_ids
+      )
+    }
+      
     cat(sprintf("  ✓ Preprocessed: %d genes\n", nrow(preprocessed)))
 
     # Check shared genes after preprocessing
@@ -843,7 +855,7 @@ run_validation <- function(validation_config,
     cat(sprintf("\nShared genes after preprocessing: %d/%d\n",
                 length(shared_genes), original_n_genes))
 
-    # Incomplete Input (Not all 14 genes are present)
+    # Incomplete Input (Not all signature genes are present)
     if (length(shared_genes) < original_n_genes) {
       missing_genes <- mapping_results$gene_symbol[!mapping_results$in_count_matrix]
       dropped_in_preprocess <- setdiff(
@@ -860,9 +872,8 @@ run_validation <- function(validation_config,
         sprintf("  %d of %d signature genes were found after preprocessing.\n",
                 length(shared_genes), original_n_genes),
         sprintf("  Missing genes: %s\n\n", paste(all_missing, collapse = ", ")),
-        "  Ensure the validation dataset has all 14 genes present:\n",
-        "  MARCHF2, LINC00861, RALB, LRP10, IL17RA, GMPR, GLT1D1,\n",
-        "  RAB32, MCTP1, NFIL3, TCF7, ALOX5, MXD1, FCMR.\n",
+        sprintf("  Ensure the validation dataset has all %d genes present:\n  %s.\n",
+                 original_n_genes, paste(mapping_results$gene_symbol, collapse = ", ")),
         "  If you are certain all genes are present in your dataset,\n",
         "  check your gene ID formats.\n",
         paste(rep("=", 80), collapse = ""), "\n",
@@ -874,7 +885,7 @@ run_validation <- function(validation_config,
     }
 
     # Predict MoSS scores
-    cat("\nPredicting MoSS scores...\n")
+    cat("\nPredicting", score_name, "scores...\n")
     moss_scores <- predict_moss_scores(preprocessed, final_model_coefs)
 
     # Plot and save results
@@ -882,8 +893,11 @@ run_validation <- function(validation_config,
       moss_scores,
       metadata,
       cohort_name,
-      file.path(output_dir, paste0(cohort_name, "_moss_distribution.png"))
+      file.path(output_dir, paste0(cohort_name, "_", tag, "_distribution.png")),
+      score_name = score_name
     )
+
+    names(results_df)[names(results_df) == "moss_score"] <- paste0(tag, "_score")
 
     # Add gene symbols to results
     results_df_detailed <- results_df
@@ -896,7 +910,7 @@ run_validation <- function(validation_config,
 
     # Save outputs
     write.csv(results_df_detailed,
-              file.path(output_dir, paste0(cohort_name, "_moss_predictions.csv")),
+              file.path(output_dir, paste0(cohort_name, "_", tag, "_predictions.csv")),
               row.names = FALSE)
 
     write.csv(final_model_coefs,
@@ -907,7 +921,7 @@ run_validation <- function(validation_config,
     validation_summary <- data.frame(
       metric = c("Cohort", "Original signature size", "Genes successfully mapped",
                  "Genes after preprocessing", "Final model size",
-                 "Genes used", "Mean MoSS", "SD MoSS", "Median MoSS", "IQR MoSS"),
+                 "Genes used", paste(c("Mean", "SD", "Median", "IQR"), score_name)),
       value = c(cohort_name, original_n_genes,
                 sum(mapping_results$in_count_matrix),
                 length(shared_genes),
@@ -927,8 +941,8 @@ run_validation <- function(validation_config,
     cat("Output files:\n")
     cat(sprintf("  1. %s\n", paste0(cohort_name, "_gene_mapping.csv")))
     cat(sprintf("  2. %s\n", paste0(cohort_name, "_qc.png")))
-    cat(sprintf("  3. %s\n", paste0(cohort_name, "_moss_distribution.png")))
-    cat(sprintf("  4. %s\n", paste0(cohort_name, "_moss_predictions.csv")))
+    cat(sprintf("  3. %s\n", paste0(cohort_name, "_", tag, "_distribution.png")))
+    cat(sprintf("  4. %s\n", paste0(cohort_name, "_", tag, "_predictions.csv")))
     cat(sprintf("  5. %s\n", paste0(cohort_name, "_final_coefficients.csv")))
     cat(sprintf("  6. %s\n", paste0(cohort_name, "_summary.csv")))
     if (save_log) {
