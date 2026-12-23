@@ -515,25 +515,25 @@ saveRDS(gene_results_f2$y_train,
 # Run RFE pipeline: Protein
 # Protein matrix is already in samples x features format.
 # =============================================================================
-run_rfe_pipeline(
-  X_train_sf   = X_train_protein,
-  X_test_sf    = X_test_protein,
-  Y_train      = Y_train,
-  Y_test       = Y_test,
-  lasso_file   = here("results", "validation_runs", "non0_protein_Factor1_lambdaMin_woGSEA.csv"),
-  feature_col  = "protein",
-  feature_type = "protein",
-  output_dir   = here("results", "validation_RFE", "protein")
-)
+# run_rfe_pipeline(
+#   X_train_sf   = X_train_protein,
+#   X_test_sf    = X_test_protein,
+#   Y_train      = Y_train,
+#   Y_test       = Y_test,
+#   lasso_file   = here("results", "validation_runs", "non0_protein_Factor1_lambdaMin_woGSEA.csv"),
+#   feature_col  = "protein",
+#   feature_type = "protein",
+#   output_dir   = here("results", "validation_RFE", "protein")
+# )
 
-run_rfe_pipeline(
-  X_train_sf   = X_train_protein,
-  X_test_sf    = X_test_protein,
-  Y_train      = Y_train,
-  Y_test       = Y_test,
-  lasso_file   = here("results", "validation_runs", "non0_protein_Factor2_lambdaMin_woGSEA.csv"),
-  feature_col  = "protein",
-  feature_type = "protein",
-  output_dir   = here("results", "validation_RFE", "protein"), 
-  factor_name = "Factor2"
-)
+# run_rfe_pipeline(
+#   X_train_sf   = X_train_protein,
+#   X_test_sf    = X_test_protein,
+#   Y_train      = Y_train,
+#   Y_test       = Y_test,
+#   lasso_file   = here("results", "validation_runs", "non0_protein_Factor2_lambdaMin_woGSEA.csv"),
+#   feature_col  = "protein",
+#   feature_type = "protein",
+#   output_dir   = here("results", "validation_RFE", "protein"), 
+#   factor_name = "Factor2"
+# )
