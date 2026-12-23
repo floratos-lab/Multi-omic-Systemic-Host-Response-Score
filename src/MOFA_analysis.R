@@ -37,8 +37,12 @@
 #   - factor_scores.csv                 Sample-level factor loadings (best run)
 #   - elbo_scores_<n>_trials.csv        ELBO values across all runs
 #   - sessionInfo.txt                   R session information (per run)
+#   - gexp_weights_raw.csv              Gene weights, all factors (best run)
+#   - olinc_weights_raw.csv             Protein weights, all factors (best run)
+#   - variance_explained_perFactor.csv  Variance explained (%), factor x view (best run)
+#   - variance_explained_total.csv      Total variance explained (%), per view (best run)
 #
-# Dependencies: MOFA2, here, tidyverse, purrr, tibble
+# Dependencies: MOFA2, here, tidyverse, purrr, tibble, org.Hs.eg.db, AnnotationDbi
 #               Sources src/methods.R
 # =============================================================================
 
@@ -230,4 +234,50 @@ if (n_runs > 1) {
 	write.csv(factors, file = file.path(best_run, "factor_scores.csv"))
 
 	cat("Best MOFA run is:", best_run, "\n")
+}
+
+# =============================================================================
+# Export feature weights and variance explained
+# =============================================================================
+# By default, exports the model selected above. To export saved models without
+# retraining, run only this section, replacing the export_folders line with e.g.:
+#   export_folders <- here("results", "MOFA_runs",
+#                          c("Tororo_woGSVA_selected",
+#                            "Tororo_RNAandProteomic_selected",
+#                            "Entebbe_woGSVA_denovo"))
+
+library(MOFA2)
+library(here)
+library(org.Hs.eg.db)
+
+export_folders <- if (n_runs > 1) best_run else res_folder
+
+# Readable names: Entrez ID -> gene symbol (ID kept if unmapped); proteins in upper case
+clean_names <- function(ids, view) {
+  if (view != "gexp") return(toupper(ids))
+  sym <- unname(AnnotationDbi::mapIds(org.Hs.eg.db, keys = ids, column = "SYMBOL",
+                                      keytype = "ENTREZID", multiVals = "first"))
+  ifelse(is.na(sym), ids, sym)
+}
+
+for (folder in export_folders) {
+  cat("Exporting tables for:", folder, "\n")
+  export_model <- load_model(file.path(folder, "model.hdf5"))
+
+  # Feature weights (all features x all factors)
+  for (view in intersect(c("gexp", "olinc"), views_names(export_model))) {
+    W <- get_weights(export_model, views = view, factors = "all")[[view]]
+    write.csv(data.frame(feature = rownames(W),
+                         feature_clean = clean_names(rownames(W), view),
+                         W, check.names = FALSE),
+              file.path(folder, paste0(view, "_weights_raw.csv")), row.names = FALSE)
+  }
+
+  # Variance explained (%)
+  r2 <- get_variance_explained(export_model)
+  write.csv(r2$r2_per_factor[[1]],
+            file.path(folder, "variance_explained_perFactor.csv"))
+  r2_total <- sort(r2$r2_total[[1]], decreasing = TRUE)
+  write.csv(data.frame(view = names(r2_total), r2 = as.numeric(r2_total)),
+            file.path(folder, "variance_explained_total.csv"), row.names = FALSE)
 }
