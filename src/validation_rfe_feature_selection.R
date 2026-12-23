@@ -31,7 +31,7 @@
 #   - results/validation_runs/non0_protein_Factor1_lambdaMin_woGSEA.csv
 #   - results/validation_runs/non0_protein_Factor2_lambdaMin_woGSEA.csv
 #       LASSO-selected features at lambda.min (produced by
-#       validation_lasso_postprocess.R).
+#       validation_lasso.R).
 #
 # Functions defined:
 #
@@ -456,7 +456,7 @@ X_train_protein <- preprocess_olinc_mofa_style(
 
 cat("Loading Entebbe Olink proteomics...\n")
 X_test_protein  <- preprocess_olinc_mofa_style(
-  read.csv(here("data", "cohort1_entebbe_all_278_olink_proteomics.csv"), row.names = 1, check.names = FALSE),
+  read.csv(here("data", "cohort2_entebbe_all_278_olink_proteomics.csv"), row.names = 1, check.names = FALSE),
   olink_remove = olinc_remove)
 
 # MOFA factor scores
