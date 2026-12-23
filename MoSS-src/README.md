@@ -119,9 +119,30 @@ Use the same `cohort_config`, with the Factor 2 coefficients, a separate output
 directory, and `score_name`:
 
 ```r
+ifn_coefficients <- data.frame(
+  gene_symbol = c("(Intercept)",
+                  "LAP3", "IFI35", "DDX60", "TCP11L2", "CLSPN",
+                  "SERPING1", "H2BC7", "VSIG1", "SAMD9L", "RRM2",
+                  "CASS4", "TCF7", "H3C7", "INKA2", "BISPR",
+                  "ADGRE3", "BBOF1"),
+  entrez_id   = c("(Intercept)",
+                  "51056", "3430", "55601", "255394", "63967",
+                  "710", "8343", "340547", "219285", "6241",
+                  "57091", "6932", "8968", "55924", "105221694",
+                  "84658", "80127"),
+  coefficient = c(1.84141833540832E-05,
+                   0.155110443742613,  0.0729186793810164, -0.0273158603196226,
+                  -0.130044606811509,  0.0662109362713901,  0.0413720423103516,
+                   0.0577173835469702, -0.171626652248372,  0.115987550384442,
+                   0.209271605548415, -0.0671250563873183, -0.178574510454942,
+                   0.107928026953024, -0.167322338534379,  0.0454090256845746,
+                  -0.133672166999049, -0.143386607168183),
+  stringsAsFactors = FALSE
+)
+          
 ifn_results <- run_validation(
   validation_config  = cohort_config,
-  model_coefficients = read.csv(here("MoSS-src", "ifn_cytotoxic_17gene_coefficients.csv")),
+  model_coefficients = ifn_coefficients,
   output_dir         = "path/to/factor2/results/directory",
   score_name         = "IFN-cytotoxic"
 )
