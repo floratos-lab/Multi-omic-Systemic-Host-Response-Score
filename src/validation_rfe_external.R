@@ -3,9 +3,8 @@
 # Purpose: Apply the MoSS gene signature to external validation cohorts.
 #          Handles flexible input formats, cross-cohort gene ID harmonization,
 #          and standardized output reporting.
-# NOTE:    External validation cohort must have all 14-genes present to proceed.
-#          MARCHF2, LINC00861, RALB, LRP10, IL17RA, GMPR, GLT1D1, RAB32, MCTP1,
-#          NFIL3, TCF7, ALOX5, MXD1, FCMR.
+# NOTE:    External validation cohort must have all signature genes present to
+#          proceed (14 genes for MoSS/Factor 1, 17 for IFN-cytotoxic/Factor 2).
 # =============================================================================
 # Functions defined:
 #
@@ -88,7 +87,7 @@
 #
 #     Outputs written to output_dir/{cohort_name}/:
 #       {cohort}_gene_mapping.csv, {cohort}_qc.png,
-#       {cohort}_moss_distribution.png, {cohort}_moss_predictions.csv,
+#       {cohort}_<score>_distribution.png, {cohort}_<score>_predictions.csv,
 #       {cohort}_final_coefficients.csv, {cohort}_summary.csv,
 #       {cohort}_validation_log.txt (if save_log = TRUE).
 #
@@ -742,10 +741,14 @@ plot_validation_results <- function(moss_scores, metadata, cohort_name, output_f
 #' @param validation_config  Named list describing the validation cohort data
 #'   (cohort_name, data_source, file_path / geo_id, gene_id_column,
 #'   count_start_column, gene_id_type, optionally metadata_file / counts_file).
+#'   Set normalized = TRUE for already-normalized input (skips QC and VST).
 #' @param model_coefficients Data frame with columns gene_symbol, entrez_id,
 #'   coefficient.
 #' @param output_dir         Directory for output files (created if needed).
 #' @param save_log           Logical; if TRUE, tee console output to a log file.
+#' @param score_name         Score label used in plots, logs and file names
+#'   (default "MoSS"; use "IFN-cytotoxic" for Factor 2).
+
 run_validation <- function(validation_config,
                            model_coefficients,
                            output_dir = NULL,
@@ -827,7 +830,8 @@ run_validation <- function(validation_config,
       qc_results <- perform_qc(counts, mapped_gene_ids, cohort_name)
       plot_qc(counts, qc_results, cohort_name,
               file.path(output_dir, paste0(cohort_name, "_qc.png")))
-
+    }
+    
     # Preprocess
     cat("\nPreprocessing validation cohort...\n")
 
