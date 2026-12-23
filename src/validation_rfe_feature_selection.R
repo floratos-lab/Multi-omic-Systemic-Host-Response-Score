@@ -1,8 +1,8 @@
 # =============================================================================
 # Script:  validation_rfe_feature_selection.R
 # Purpose: Recursive feature elimination (RFE) with linear models to identify
-#          compact gene and protein signatures that predict MOFA Factor 1 in
-#          the discovery cohort (RESERVE-U-2-TOR, Tororo) and validate them
+#          compact gene and protein signatures that predict MOFA Factor 1 & 2
+#          in the discovery cohort (RESERVE-U-2-TOR, Tororo) and validate them
 #          externally in the validation cohort (RESERVE-U-1-EBB, Entebbe).
 #          Merges the logic of the original rfe_gene_selection.R and
 #          rfe_protein_selection.R into a single parameterized pipeline.
@@ -23,11 +23,13 @@
 #   - data/cohort2_entebbe_all_278_olink_proteomics.csv
 #       Olink proteomics matrices for both cohorts.
 #   - results/MOFA_runs/Tororo_woGSVA_selected/model.hdf5
-#       Trained MOFA model (discovery cohort); provides Factor 1 training labels.
+#       Trained MOFA model (discovery cohort); provides Factor 1 & 2 training labels.
 #   - results/MOFA_runs/Entebbe_woGSVA_denovo/model.hdf5
-#       De novo MOFA model (validation cohort); provides Factor 1 test labels.
+#       De novo MOFA model (validation cohort); provides Factor 1 & 2 test labels.
 #   - results/validation_runs/non0_rna_Factor1_lambdaMin_woGSEA.csv
+#   - results/validation_runs/non0_rna_Factor2_lambdaMin_woGSEA.csv
 #   - results/validation_runs/non0_protein_Factor1_lambdaMin_woGSEA.csv
+#   - results/validation_runs/non0_protein_Factor2_lambdaMin_woGSEA.csv
 #       LASSO-selected features at lambda.min (produced by
 #       validation_lasso_postprocess.R).
 #
@@ -55,7 +57,8 @@
 #       4. Assess feature concordance across sizes: Jaccard similarity matrix,
 #          core features (sizes 5–10), per-size composition, and stability
 #          frequency across all tested sizes.
-#       5. Select signature size (post-hoc decision: size 14).
+#       5. Select signature size (post-hoc decision: 14 genes for Factor 1, 
+#          17 genes for Factor 2).
 #       6. Retrain final linear model on the full discovery cohort at the
 #          selected size.
 #       7. Apply final model to the validation cohort; compute Pearson r, R²,
@@ -67,19 +70,19 @@
 #     Returns complete_results list invisibly.
 #
 # Outputs (written to results/validation_RFE/gene/ and .../protein/):
-#   - rfe_<type>_rankings_factor1.csv     Feature importance rankings from RFE
-#   - performance_by_size_factor1.csv     RMSE and R² for each signature size
-#   - final_signature_factor1.csv         Selected signature features and ranks
-#   - final_model_coefficients_factor1.csv LM coefficients
-#   - external_predictions_factor1.csv    True vs. predicted Factor 1 (Entebbe)
-#   - validation_summary_factor1.csv      Summary of train/external metrics
-#   - complete_results_factor1.rds        Full results list
-#   - rmse_by_size_factor1.png            RMSE curve with optimal size marked
-#   - external_validation_scatter_factor1.png Predicted vs. true scatter
+#   - rfe_<type>_rankings_factor<n>.csv     Feature importance rankings from RFE
+#   - performance_by_size_factor<n>.csv     RMSE and R² for each signature size
+#   - final_signature_factor<n>.csv         Selected signature features and ranks
+#   - final_model_coefficients_factor<n>.csv LM coefficients
+#   - external_predictions_factor<n>.csv    True vs. predicted Factor <n> (Entebbe)
+#   - validation_summary_factor<n>.csv      Summary of train/external metrics
+#   - complete_results_factor<n>.rds        Full results list
+#   - rmse_by_size_factor<n>.png            RMSE curve with optimal size marked
+#   - external_validation_scatter_factor<n>.png Predicted vs. true scatter
 #
 # Additional outputs (gene pipeline only):
 #   - results/validation_RFE/gene/tororo_preprocessed_rna.rds
-#   - results/validation_RFE/gene/tororo_factor1_scores.rds
+#   - results/validation_RFE/gene/tororo_factor<n>_scores.rds
 #
 # Dependencies: tidyverse, MOFA2, caret, here
 #               Sources src/methods.R
@@ -340,8 +343,16 @@ run_rfe_pipeline <- function(X_train_sf,
   write.csv(final_sig_df,
             file.path(output_dir, paste0("final_signature_", fx, ".csv")), row.names = FALSE)
 
-  write.csv(data.frame(feature = names(final_coefficients),
-                        coefficient = as.numeric(final_coefficients)),
+  coef_df <- data.frame(feature = names(final_coefficients),
+                        coefficient = as.numeric(final_coefficients))
+  if (ft == "gene") {   # IDs and symbols required by run_validation()
+    sym <- AnnotationDbi::mapIds(org.Hs.eg.db, keys = original_feature_ids,
+                                 column = "SYMBOL", keytype = "ENTREZID")
+    coef_df$entrez_id   <- c("(Intercept)", original_feature_ids)
+    coef_df$gene_symbol <- c("(Intercept)", unname(sym))
+    stopifnot(!anyNA(coef_df$gene_symbol))
+  }
+  write.csv(coef_df,
             file.path(output_dir, paste0("final_model_coefficients_", fx, ".csv")), row.names = FALSE)
 
   write.csv(setNames(data.frame(rownames(X_test_final), y_test, test_predictions),
