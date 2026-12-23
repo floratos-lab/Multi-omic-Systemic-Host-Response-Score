@@ -1,8 +1,8 @@
 # =============================================================================
 # Script:  validation_rfe_feature_selection.R
 # Purpose: Recursive feature elimination (RFE) with linear models to identify
-#          compact gene and protein signatures that predict MOFA Factor 1 in
-#          the discovery cohort (RESERVE-U-2-TOR, Tororo) and validate them
+#          compact gene and protein signatures that predict MOFA Factor 1 & 2
+#          in the discovery cohort (RESERVE-U-2-TOR, Tororo) and validate them
 #          externally in the validation cohort (RESERVE-U-1-EBB, Entebbe).
 #          Merges the logic of the original rfe_gene_selection.R and
 #          rfe_protein_selection.R into a single parameterized pipeline.
@@ -23,11 +23,13 @@
 #   - data/cohort2_entebbe_all_278_olink_proteomics.csv
 #       Olink proteomics matrices for both cohorts.
 #   - results/MOFA_runs/Tororo_woGSVA_selected/model.hdf5
-#       Trained MOFA model (discovery cohort); provides Factor 1 training labels.
+#       Trained MOFA model (discovery cohort); provides Factor 1 & 2 training labels.
 #   - results/MOFA_runs/Entebbe_woGSVA_denovo/model.hdf5
-#       De novo MOFA model (validation cohort); provides Factor 1 test labels.
+#       De novo MOFA model (validation cohort); provides Factor 1 & 2 test labels.
 #   - results/validation_runs/non0_rna_Factor1_lambdaMin_woGSEA.csv
+#   - results/validation_runs/non0_rna_Factor2_lambdaMin_woGSEA.csv
 #   - results/validation_runs/non0_protein_Factor1_lambdaMin_woGSEA.csv
+#   - results/validation_runs/non0_protein_Factor2_lambdaMin_woGSEA.csv
 #       LASSO-selected features at lambda.min (produced by
 #       validation_lasso_postprocess.R).
 #
@@ -55,7 +57,8 @@
 #       4. Assess feature concordance across sizes: Jaccard similarity matrix,
 #          core features (sizes 5–10), per-size composition, and stability
 #          frequency across all tested sizes.
-#       5. Select signature size (post-hoc decision: size 14).
+#       5. Select signature size (post-hoc decision: 14 genes for Factor 1, 
+#          17 genes for Factor 2).
 #       6. Retrain final linear model on the full discovery cohort at the
 #          selected size.
 #       7. Apply final model to the validation cohort; compute Pearson r, R²,
@@ -67,19 +70,19 @@
 #     Returns complete_results list invisibly.
 #
 # Outputs (written to results/validation_RFE/gene/ and .../protein/):
-#   - rfe_<type>_rankings_factor1.csv     Feature importance rankings from RFE
-#   - performance_by_size_factor1.csv     RMSE and R² for each signature size
-#   - final_signature_factor1.csv         Selected signature features and ranks
-#   - final_model_coefficients_factor1.csv LM coefficients
-#   - external_predictions_factor1.csv    True vs. predicted Factor 1 (Entebbe)
-#   - validation_summary_factor1.csv      Summary of train/external metrics
-#   - complete_results_factor1.rds        Full results list
-#   - rmse_by_size_factor1.png            RMSE curve with optimal size marked
-#   - external_validation_scatter_factor1.png Predicted vs. true scatter
+#   - rfe_<type>_rankings_factor<n>.csv     Feature importance rankings from RFE
+#   - performance_by_size_factor<n>.csv     RMSE and R² for each signature size
+#   - final_signature_factor<n>.csv         Selected signature features and ranks
+#   - final_model_coefficients_factor<n>.csv LM coefficients
+#   - external_predictions_factor<n>.csv    True vs. predicted Factor <n> (Entebbe)
+#   - validation_summary_factor<n>.csv      Summary of train/external metrics
+#   - complete_results_factor<n>.rds        Full results list
+#   - rmse_by_size_factor<n>.png            RMSE curve with optimal size marked
+#   - external_validation_scatter_factor<n>.png Predicted vs. true scatter
 #
 # Additional outputs (gene pipeline only):
 #   - results/validation_RFE/gene/tororo_preprocessed_rna.rds
-#   - results/validation_RFE/gene/tororo_factor1_scores.rds
+#   - results/validation_RFE/gene/tororo_factor<n>_scores.rds
 #
 # Dependencies: tidyverse, MOFA2, caret, here
 #               Sources src/methods.R
@@ -138,6 +141,8 @@ run_rfe_pipeline <- function(X_train_sf,
 
   ft <- feature_type
   FT <- paste0(toupper(substr(ft, 1, 1)), substr(ft, 2, nchar(ft)))
+  fx <- tolower(factor_name)                      # "factor1" / "factor2": file suffix
+  fl <- sub("Factor", "Factor ", factor_name)     # "Factor 1" / "Factor 2": plot label
 
   # ------------------------------------------------------------------
   # STEP 1: Filter to LASSO-selected features
@@ -321,7 +326,7 @@ run_rfe_pipeline <- function(X_train_sf,
   rankings_out <- feature_rankings
   rankings_out[[paste0("original_", ft, "_id")]] <- gsub("^X", "", rankings_out$var)
   write.csv(rankings_out,
-            file.path(output_dir, sprintf("rfe_%s_rankings_factor1.csv", ft)),
+            file.path(output_dir, sprintf("rfe_%s_rankings_%s.csv", ft, fx)),
             row.names = FALSE)
 
   perf_by_size <- data.frame(
@@ -330,21 +335,29 @@ run_rfe_pipeline <- function(X_train_sf,
     train_r2   = sapply(signature_sizes, function(s) results_by_size[[as.character(s)]]$train_r2)
   )
   write.csv(perf_by_size,
-            file.path(output_dir, "performance_by_size_factor1.csv"), row.names = FALSE)
+            file.path(output_dir, paste0("performance_by_size_", fx, ".csv")), row.names = FALSE)
 
   final_sig_df <- data.frame(r_name = final_features, original_id = original_feature_ids,
                               rank = seq_along(final_features))
   colnames(final_sig_df)[2] <- paste0("original_", ft, "_id")
   write.csv(final_sig_df,
-            file.path(output_dir, "final_signature_factor1.csv"), row.names = FALSE)
+            file.path(output_dir, paste0("final_signature_", fx, ".csv")), row.names = FALSE)
 
-  write.csv(data.frame(feature = names(final_coefficients),
-                        coefficient = as.numeric(final_coefficients)),
-            file.path(output_dir, "final_model_coefficients_factor1.csv"), row.names = FALSE)
+  coef_df <- data.frame(feature = names(final_coefficients),
+                        coefficient = as.numeric(final_coefficients))
+  if (ft == "gene") {   # IDs and symbols required by run_validation()
+    sym <- AnnotationDbi::mapIds(org.Hs.eg.db, keys = original_feature_ids,
+                                 column = "SYMBOL", keytype = "ENTREZID")
+    coef_df$entrez_id   <- c("(Intercept)", original_feature_ids)
+    coef_df$gene_symbol <- c("(Intercept)", unname(sym))
+    stopifnot(!anyNA(coef_df$gene_symbol))
+  }
+  write.csv(coef_df,
+            file.path(output_dir, paste0("final_model_coefficients_", fx, ".csv")), row.names = FALSE)
 
-  write.csv(data.frame(sample_id = rownames(X_test_final),
-                        true_factor1 = y_test, predicted_factor1 = test_predictions),
-            file.path(output_dir, "external_predictions_factor1.csv"), row.names = FALSE)
+  write.csv(setNames(data.frame(rownames(X_test_final), y_test, test_predictions),
+                     c("sample_id", paste0(c("true_", "predicted_"), fx))),
+            file.path(output_dir, paste0("external_predictions_", fx, ".csv")), row.names = FALSE)
 
   write.csv(data.frame(
     metric = c("Signature Size", "Training RMSE", "Training R²",
@@ -353,7 +366,7 @@ run_rfe_pipeline <- function(X_train_sf,
                results_by_size[[as.character(optimal_size)]]$train_rmse,
                results_by_size[[as.character(optimal_size)]]$train_r2,
                test_correlation, test_r2, test_rmse, test_mae)),
-    file.path(output_dir, "validation_summary_factor1.csv"), row.names = FALSE)
+    file.path(output_dir, paste0("validation_summary_", fx, ".csv")), row.names = FALSE)
 
   saveRDS(list(
     feature_rankings     = rankings_out,
@@ -366,7 +379,7 @@ run_rfe_pipeline <- function(X_train_sf,
     external_validation  = list(predictions = test_predictions, true_values = y_test,
                                 correlation = test_correlation, r2 = test_r2,
                                 rmse = test_rmse, mae = test_mae)
-  ), file.path(output_dir, "complete_results_factor1.rds"))
+  ), file.path(output_dir, paste0("complete_results_", fx, ".rds")))
 
   # ------------------------------------------------------------------
   # STEP 9: Visualizations
@@ -380,10 +393,10 @@ run_rfe_pipeline <- function(X_train_sf,
     annotate("text", x = optimal_size, y = max(perf_by_size$train_rmse),
              label = paste("Optimal:", optimal_size, sprintf("%ss", ft)),
              hjust = -0.1, color = "red") +
-    labs(title = "Training RMSE by Signature Size (Factor 1)", subtitle = "Tororo cohort",
+    labs(title = sprintf("Training RMSE by Signature Size (%s)", fl), subtitle = "Tororo cohort",
          x = sprintf("Signature Size (Number of %ss)", FT), y = "Training RMSE") +
     theme_minimal() + theme(plot.title = element_text(face = "bold", size = 14))
-  ggsave(file.path(output_dir, "rmse_by_size_factor1.png"), plot = p1,
+  ggsave(file.path(output_dir, paste0("rmse_by_size_", fx, ".png")), plot = p1,
          width = 10, height = 6, dpi = 300)
 
   p2 <- ggplot(data.frame(true = y_test, predicted = test_predictions),
@@ -394,11 +407,11 @@ run_rfe_pipeline <- function(X_train_sf,
     annotate("text", x = min(y_test), y = max(test_predictions),
              label = sprintf("r = %.3f\nR² = %.3f\nRMSE = %.3f", test_correlation, test_r2, test_rmse),
              hjust = 0, vjust = 1, size = 5) +
-    labs(title = "External Validation: Factor 1",
+    labs(title = paste("External Validation:", fl),
          subtitle = sprintf("%s signature: %d %ss | Entebbe cohort", FT, optimal_size, ft),
-         x = "True Factor 1 Score", y = "Predicted Factor 1 Score") +
+         x = sprintf("True %s Score", fl), y = sprintf("Predicted %s Score", fl)) +
     theme_minimal() + theme(plot.title = element_text(face = "bold", size = 14))
-  ggsave(file.path(output_dir, "external_validation_scatter_factor1.png"), plot = p2,
+  ggsave(file.path(output_dir, paste0("external_validation_scatter_", fx, ".png")), plot = p2,
          width = 8, height = 8, dpi = 300)
 
   cat(sprintf("\n═══ FINAL RESULTS: %s ═══\n\n", toupper(ft)))
@@ -472,7 +485,22 @@ gene_results <- run_rfe_pipeline(
   lasso_file   = here("results", "validation_runs", "non0_rna_Factor1_lambdaMin_woGSEA.csv"),
   feature_col  = "gene",
   feature_type = "gene",
-  output_dir   = here("results", "validation_RFE", "gene")
+  output_dir   = here("results", "validation_RFE", "gene"), 
+  optimal_size = 14 # post-hoc determined signature size
+)
+
+# Factor 2 (IFN-cytotoxic score): same pipeline, 17-gene signature
+gene_results_f2 <- run_rfe_pipeline(
+  X_train_sf   = t(X_train_rna),
+  X_test_sf    = t(X_test_rna),
+  Y_train      = Y_train,
+  Y_test       = Y_test,
+  lasso_file   = here("results", "validation_runs", "non0_rna_Factor2_lambdaMin_woGSEA.csv"),
+  feature_col  = "gene",
+  feature_type = "gene",
+  output_dir   = here("results", "validation_RFE", "gene"), 
+  factor_name = "Factor2", 
+  optimal_size = 17 # post-hoc determined signature size
 )
 
 # Additional saves for gene pipeline: preprocessed RNA matrix and training factor scores
@@ -480,18 +508,32 @@ saveRDS(X_train_rna,
         here("results", "validation_RFE", "gene", "tororo_preprocessed_rna.rds"))
 saveRDS(gene_results$y_train,
         here("results", "validation_RFE", "gene", "tororo_factor1_scores.rds"))
+saveRDS(gene_results_f2$y_train,
+        here("results", "validation_RFE", "gene", "tororo_factor2_scores.rds"))
 
 # =============================================================================
 # Run RFE pipeline: Protein
 # Protein matrix is already in samples x features format.
 # =============================================================================
-run_rfe_pipeline(
-  X_train_sf   = X_train_protein,
-  X_test_sf    = X_test_protein,
-  Y_train      = Y_train,
-  Y_test       = Y_test,
-  lasso_file   = here("results", "validation_runs", "non0_protein_Factor1_lambdaMin_woGSEA.csv"),
-  feature_col  = "protein",
-  feature_type = "protein",
-  output_dir   = here("results", "validation_RFE", "protein")
-)
+# run_rfe_pipeline(
+#   X_train_sf   = X_train_protein,
+#   X_test_sf    = X_test_protein,
+#   Y_train      = Y_train,
+#   Y_test       = Y_test,
+#   lasso_file   = here("results", "validation_runs", "non0_protein_Factor1_lambdaMin_woGSEA.csv"),
+#   feature_col  = "protein",
+#   feature_type = "protein",
+#   output_dir   = here("results", "validation_RFE", "protein")
+# )
+
+# run_rfe_pipeline(
+#   X_train_sf   = X_train_protein,
+#   X_test_sf    = X_test_protein,
+#   Y_train      = Y_train,
+#   Y_test       = Y_test,
+#   lasso_file   = here("results", "validation_runs", "non0_protein_Factor2_lambdaMin_woGSEA.csv"),
+#   feature_col  = "protein",
+#   feature_type = "protein",
+#   output_dir   = here("results", "validation_RFE", "protein"), 
+#   factor_name = "Factor2"
+# )
