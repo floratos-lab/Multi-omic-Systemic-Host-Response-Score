@@ -47,8 +47,8 @@ Shared preprocessing utilities. Sourced automatically by
 **Outputs (written to user-specified `output_dir`):**
 - {cohort}_gene_mapping.csv
 - {cohort}_qc.png
-- {cohort}_moss_distribution.png
-- {cohort}_moss_predictions.csv
+- {cohort}_moss_distribution.png (`ifn_cytotoxic` instead of `moss` for Factor 2)
+- {cohort}_moss_predictions.csv (`ifn_cytotoxic` instead of `moss` for Factor 2)
 - {cohort}_final_coefficients.csv
 - {cohort}_summary.csv
 - {cohort}_validation_log.txt (if save_log = TRUE)
@@ -67,7 +67,7 @@ Set `cohort_config` to point to your data, then call `run_validation()`.
 # DO NOT MODIFY #
 #################
 library(here)
-source(here("MoSS-src", "validation_rfe_external.R"))
+source(here("MoSS-src", "validation_rfe_external.R"), chdir = TRUE)
 
 model_coefficients <- data.frame(
   gene_symbol = c("(Intercept)",
@@ -113,6 +113,23 @@ cohort_results <- run_validation(
 )
 ```
 
+### Scoring the 17-gene IFN-cytotoxic signature (Factor 2)
+
+Use the same `cohort_config`, with the Factor 2 coefficients, a separate output
+directory, and `score_name`:
+
+```r
+ifn_results <- run_validation(
+  validation_config  = cohort_config,
+  model_coefficients = read.csv(here("MoSS-src", "ifn_cytotoxic_17gene_coefficients.csv")),
+  output_dir         = "path/to/factor2/results/directory",
+  score_name         = "IFN-cytotoxic"
+)
+```
+
+For already-normalized expression data, add `normalized = TRUE` to
+`cohort_config` to skip count filtering, VST, and QC plots.
+
 ### Supported input formats
 
 | Format | `data_source` value |
@@ -149,7 +166,7 @@ The 14-gene model was derived from the full discovery and validation pipeline
 in `src/`. The scripts below are provided for transparency; they do not need to
 be re-run to generate MoSS predictions in a new cohort.
 
-- `src/validation_lasso.R` / `src/validation_lasso_review.R` — LASSO feature
+- `src/validation_lasso.R` — LASSO feature
   pre-selection from RNA-seq and proteomics views
 - `src/validation_rfe_feature_selection.R` — Recursive Feature Elimination (RFE) to select the final minimal
   gene and protein signatures
